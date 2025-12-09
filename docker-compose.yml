@@ -1,0 +1,218 @@
+# Okta-FreeRADIUS POC - Docker Compose Configuration
+# ============================================================================
+# RFC-Compliant Secure Port Configuration
+# ============================================================================
+# Port Assignments (per official RFCs):
+#   - Mock Okta:     443/TCP  (HTTPS - TLS 1.2+ per Okta requirements)
+#   - AAA Proxy:     8443/TCP (HTTPS - TLS 1.2+ internal service)
+#   - FreeRADIUS:    2083/TCP (RadSec - RFC 6614 RADIUS over TLS)
+#                    1812/UDP (Legacy RADIUS - for backward compatibility)
+#   - Go App:        443/TCP  (HTTPS - TLS 1.2+)
+#   - TACACS+:       49/TCP   (TACACS+ with TLS 1.3 per draft-ietf-opsawg-tacacs-tls13)
+# ============================================================================
+
+services:
+  # ========================================================================
+  # MOCK OKTA - Simulates Okta SaaS for testing
+  # Port: 443/TCP (HTTPS) - Okta requires TLS 1.2 minimum
+  # Reference: https://developer.okta.com/docs/reference/tls/
+  # ========================================================================
+  mock-okta:
+    build:
+      context: ./mock-okta
+      dockerfile: Dockerfile
+    container_name: mock-okta
+    hostname: mock-okta
+    ports:
+      - "443:443"           # HTTPS (TLS 1.2+) - Production Okta port
+      - "8081:8081"         # HTTP fallback for local testing only
+    environment:
+      - LISTEN_ADDR=:443
+      - HTTP_FALLBACK_ADDR=:8081
+      - TLS_ENABLED=true
+      - TLS_CERT_FILE=/certs/server/mock-okta.crt
+      - TLS_KEY_FILE=/certs/server/mock-okta.key
+      - TLS_CA_FILE=/certs/ca/ca.crt
+      - TLS_MIN_VERSION=1.2
+    volumes:
+      - ./certs:/certs:ro
+    networks:
+      auth-network:
+        ipv4_address: 172.28.0.50
+    healthcheck:
+      test: ["CMD", "wget", "--no-check-certificate", "--spider", "-q", "https://localhost:443/health"]
+      interval: 10s
+      timeout: 5s
+      retries: 3
+      start_period: 10s
+    restart: unless-stopped
+
+  # ========================================================================
+  # OKTA AAA PROXY - Bridges FreeRADIUS to Okta APIs
+  # Port: 8443/TCP (HTTPS) - Internal service with TLS 1.2+
+  # ========================================================================
+  okta-aaa-proxy:
+    build:
+      context: ./okta-aaa-proxy
+      dockerfile: Dockerfile
+    container_name: okta-aaa-proxy
+    hostname: okta-aaa-proxy
+    ports:
+      - "8443:8443"         # HTTPS (TLS 1.2+) - Secure internal port
+      - "8080:8080"         # HTTP fallback for local testing only
+    environment:
+      - LISTEN_ADDR=:8443
+      - HTTP_FALLBACK_ADDR=:8080
+      - OKTA_ORG_URL=https://mock-okta:443
+      - OKTA_MGMT_TOKEN=mock-token-for-poc
+      - TLS_ENABLED=true
+      - TLS_CERT_FILE=/certs/server/aaa-proxy.crt
+      - TLS_KEY_FILE=/certs/server/aaa-proxy.key
+      - TLS_CA_FILE=/certs/ca/ca.crt
+      - TLS_MIN_VERSION=1.2
+      - TLS_SKIP_VERIFY=true  # For POC with self-signed certs
+      - RATE_LIMIT_ENABLED=true
+      - RATE_LIMIT_RPS=100
+    volumes:
+      - ./certs:/certs:ro
+    depends_on:
+      mock-okta:
+        condition: service_healthy
+    networks:
+      auth-network:
+        ipv4_address: 172.28.0.40
+    healthcheck:
+      test: ["CMD", "wget", "--no-check-certificate", "--spider", "-q", "https://localhost:8443/health"]
+      interval: 10s
+      timeout: 5s
+      retries: 3
+      start_period: 10s
+    restart: unless-stopped
+
+  # ========================================================================
+  # FREERADIUS - RADIUS/AAA Server with RadSec (RFC 6614)
+  # Ports:
+  #   - 2083/TCP: RadSec (RADIUS over TLS) - RFC 6614 IANA assigned
+  #   - 1812/UDP: Legacy RADIUS (for backward compatibility)
+  #   - 1813/UDP: RADIUS Accounting
+  # ========================================================================
+  freeradius:
+    build:
+      context: ./freeradius
+      dockerfile: Dockerfile
+    container_name: freeradius
+    hostname: freeradius
+    ports:
+      - "2083:2083/tcp"     # RadSec (RFC 6614) - RADIUS over TLS
+      - "1812:1812/udp"     # Legacy RADIUS Authentication
+      - "1813:1813/udp"     # RADIUS Accounting
+    environment:
+      - RADSEC_ENABLED=true
+      - RADSEC_PORT=2083
+      - TLS_CERT_FILE=/certs/radius/radsec-server.crt
+      - TLS_KEY_FILE=/certs/radius/radsec-server.key
+      - TLS_CA_FILE=/certs/ca/ca.crt
+      - TLS_DH_FILE=/certs/dh/dh4096.pem
+      - TLS_MIN_VERSION=1.2
+      - AAA_PROXY_URL=https://okta-aaa-proxy:8443
+    volumes:
+      - ./certs:/certs:ro
+    depends_on:
+      okta-aaa-proxy:
+        condition: service_healthy
+    networks:
+      auth-network:
+        ipv4_address: 172.28.0.10
+    restart: unless-stopped
+
+  # ========================================================================
+  # GO APPLICATION - Sample app authenticating via RADIUS/RadSec
+  # Port: 443/TCP (HTTPS) - TLS 1.2+
+  # Uses RadSec (TCP/2083) for secure RADIUS communication
+  # ========================================================================
+  go-app:
+    build:
+      context: ./go-app
+      dockerfile: Dockerfile
+    container_name: go-app
+    hostname: go-app
+    ports:
+      - "8082:443"          # HTTPS (TLS 1.2+) - Map to 8082 for local access
+    environment:
+      - LISTEN_ADDR=:443
+      - TLS_ENABLED=true
+      - TLS_CERT_FILE=/certs/server/go-app.crt
+      - TLS_KEY_FILE=/certs/server/go-app.key
+      - TLS_CA_FILE=/certs/ca/ca.crt
+      - TLS_MIN_VERSION=1.2
+      # RadSec configuration (RFC 6614)
+      - RADIUS_USE_TLS=true
+      - RADIUS_SERVER=freeradius:2083
+      - RADIUS_TLS_CERT=/certs/radius/radsec-client.crt
+      - RADIUS_TLS_KEY=/certs/radius/radsec-client.key
+      - RADIUS_TLS_CA=/certs/ca/ca.crt
+      # Legacy RADIUS fallback (for testing)
+      - RADIUS_LEGACY_SERVER=freeradius:1812
+      - RADIUS_SECRET=GoAppRadiusSecret2024!
+      - SESSION_SECRET=change-this-secret-in-production-32chars!
+    volumes:
+      - ./certs:/certs:ro
+    depends_on:
+      - freeradius
+    networks:
+      auth-network:
+        ipv4_address: 172.28.0.60
+    healthcheck:
+      test: ["CMD", "wget", "--no-check-certificate", "--spider", "-q", "https://localhost:443/api/health"]
+      interval: 10s
+      timeout: 5s
+      retries: 3
+      start_period: 10s
+    restart: unless-stopped
+
+  # ========================================================================
+  # TACACS+ Server - Device Administration (RFC 8907 + TLS 1.3)
+  # Port: 49/TCP with TLS 1.3 per draft-ietf-opsawg-tacacs-tls13
+  # ========================================================================
+  tacacs:
+    build:
+      context: ./tacacs
+      dockerfile: Dockerfile
+    container_name: tacacs
+    hostname: tacacs
+    ports:
+      - "49:49/tcp"         # TACACS+ with TLS 1.3
+    environment:
+      - TLS_ENABLED=true
+      - TLS_CERT_FILE=/certs/tacacs/tacacs-server.crt
+      - TLS_KEY_FILE=/certs/tacacs/tacacs-server.key
+      - TLS_CA_FILE=/certs/ca/ca.crt
+      - TLS_MIN_VERSION=1.3
+      - RADIUS_SERVER=freeradius:2083
+      - RADIUS_USE_TLS=true
+    volumes:
+      - ./certs:/certs:ro
+    depends_on:
+      - freeradius
+    networks:
+      auth-network:
+        ipv4_address: 172.28.0.30
+    restart: unless-stopped
+
+# ============================================================================
+# NETWORKS
+# ============================================================================
+networks:
+  auth-network:
+    driver: bridge
+    ipam:
+      config:
+        - subnet: 172.28.0.0/16
+
+# ============================================================================
+# VOLUMES (for certificate persistence)
+# ============================================================================
+volumes:
+  certs:
+    driver: local
+

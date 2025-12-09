@@ -1,0 +1,271 @@
+openapi: 3.0.3
+info:
+  title: Okta AAA Proxy API
+  description: |
+    REST API for the Okta AAA Proxy service that bridges FreeRADIUS to Okta.
+    This service receives authentication requests from FreeRADIUS via the rlm_rest module
+    and validates credentials against Okta (or Mock Okta for POC).
+
+    ## Security Considerations
+    - All requests should be over TLS in production (TLS 1.2+ per [BCP 195](https://www.rfc-editor.org/info/bcp195))
+    - Rate limiting is enabled by default (100 req/sec)
+    - Brute force protection locks accounts after 5 failed attempts
+    - All authentication events are audit logged
+
+    ## References
+    - [FreeRADIUS rlm_rest Module](https://wiki.freeradius.org/modules/Rlm_rest)
+    - [Okta Authentication API](https://developer.okta.com/docs/reference/api/authn/)
+    - [RFC 2865 - RADIUS Protocol](https://datatracker.ietf.org/doc/html/rfc2865)
+    - [Go net/http Package](https://pkg.go.dev/net/http)
+
+  version: 1.0.0
+  contact:
+    name: Security Engineering Team
+  license:
+    name: Internal Use Only
+
+servers:
+  - url: https://localhost:8443
+    description: Local Development (HTTPS)
+  - url: https://okta-aaa-proxy:8443
+    description: Docker Network (HTTPS)
+  - url: http://localhost:8080
+    description: HTTP Fallback (health checks only)
+
+tags:
+  - name: Authentication
+    description: RADIUS authentication endpoints
+  - name: Health
+    description: Service health and readiness endpoints
+  - name: Metrics
+    description: Service metrics and monitoring
+
+paths:
+  /radius/auth:
+    post:
+      tags:
+        - Authentication
+      summary: Authenticate RADIUS request
+      description: |
+        Authenticates a user via RADIUS. Called by FreeRADIUS rlm_rest module.
+        Returns RADIUS-compatible response with reply attributes.
+      operationId: radiusAuth
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RadiusAuthRequest'
+            examples:
+              standard:
+                summary: Standard authentication
+                value:
+                  username: admin@example.com
+                  password: SecureAdmin123!
+                  nas_ip: "10.0.1.1"
+                  client_ip: "192.168.1.100"
+              vpn:
+                summary: VPN authentication
+                value:
+                  username: user@example.com
+                  password: password123
+                  nas_ip: "10.0.20.5"
+                  called_station_id: "vpn.example.com"
+                  calling_station_id: "203.0.113.50"
+                  nas_port_type: "Virtual"
+      responses:
+        '200':
+          description: Authentication result
+          headers:
+            X-Request-ID:
+              schema:
+                type: string
+              description: Unique request identifier for tracing
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RadiusAuthResponse'
+              examples:
+                success:
+                  summary: Successful authentication
+                  value:
+                    result: "ok"
+                    message: "Authentication successful"
+                    reply:
+                      Filter-Id: "netadmin"
+                      Service-Type: "Administrative-User"
+                      Cisco-AVPair: "shell:priv-lvl=15"
+                      Reply-Message: "Welcome admin@example.com"
+                      Class: "user=admin@example.com;role=netadmin;groups=NetAdmins;source=okta"
+                rejected:
+                  summary: Failed authentication
+                  value:
+                    result: "reject"
+                    message: "Authentication failed"
+                locked:
+                  summary: Account locked
+                  value:
+                    result: "reject"
+                    message: "Account temporarily locked"
+        '400':
+          description: Invalid request format
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RadiusAuthResponse'
+        '405':
+          description: Method not allowed
+        '429':
+          description: Rate limit exceeded
+
+  /health:
+    get:
+      tags:
+        - Health
+      summary: Health check
+      description: Returns service health status
+      operationId: healthCheck
+      responses:
+        '200':
+          description: Service is healthy
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HealthResponse'
+
+  /ready:
+    get:
+      tags:
+        - Health
+      summary: Readiness check
+      description: Returns whether service is ready to accept requests
+      operationId: readinessCheck
+      responses:
+        '200':
+          description: Service is ready
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ReadyResponse'
+
+  /metrics:
+    get:
+      tags:
+        - Metrics
+      summary: Service metrics
+      description: Returns service metrics for monitoring
+      operationId: getMetrics
+      responses:
+        '200':
+          description: Current metrics
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MetricsResponse'
+
+components:
+  schemas:
+    RadiusAuthRequest:
+      type: object
+      required:
+        - username
+        - password
+      properties:
+        username:
+          type: string
+          format: email
+          maxLength: 256
+          description: User's email/login
+          example: admin@example.com
+        password:
+          type: string
+          format: password
+          maxLength: 128
+          description: User's password (never logged)
+        nas_ip:
+          type: string
+          format: ipv4
+          description: Network Access Server IP address
+          example: "10.0.1.1"
+        client_ip:
+          type: string
+          format: ipv4
+          description: Client's IP address
+          example: "192.168.1.100"
+        called_station_id:
+          type: string
+          description: Called Station ID (e.g., VPN endpoint)
+        calling_station_id:
+          type: string
+          description: Calling Station ID (e.g., client MAC or IP)
+        nas_port_type:
+          type: string
+          description: NAS Port Type
+          enum:
+            - Ethernet
+            - Virtual
+            - Wireless-802.11
+            - Async
+
+    RadiusAuthResponse:
+      type: object
+      required:
+        - result
+      properties:
+        result:
+          type: string
+          enum:
+            - ok
+            - reject
+          description: Authentication result
+        message:
+          type: string
+          description: Human-readable message
+        reply:
+          type: object
+          description: RADIUS reply attributes
+          additionalProperties: true
+        control:
+          type: object
+          description: RADIUS control attributes
+          additionalProperties: true
+
+    HealthResponse:
+      type: object
+      properties:
+        status:
+          type: string
+          example: healthy
+        service:
+          type: string
+          example: okta-aaa-proxy
+        timestamp:
+          type: string
+          format: date-time
+        uptime:
+          type: string
+          example: "2h30m15s"
+
+    ReadyResponse:
+      type: object
+      properties:
+        ready:
+          type: boolean
+          example: true
+
+    MetricsResponse:
+      type: object
+      properties:
+        requests_total:
+          type: integer
+          example: 1500
+        success_total:
+          type: integer
+          example: 1450
+        failure_total:
+          type: integer
+          example: 50
+        uptime_seconds:
+          type: number
+          example: 9015.5
+

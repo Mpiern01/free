@@ -1,0 +1,142 @@
+# RadSec Virtual Server Configuration (RFC 6614)
+# ============================================================================
+# RADIUS over TLS (RadSec) - RFC 6614 Compliant
+# Port: 2083/TCP (IANA assigned)
+# TLS: 1.2+ REQUIRED
+# Authentication: Mutual TLS (mTLS) with client certificates
+# Shared Secret: Fixed to "radsec" per RFC 6614
+#
+# References:
+# - RFC 6614: https://datatracker.ietf.org/doc/html/rfc6614
+# - RFC 6613: https://datatracker.ietf.org/doc/html/rfc6613 (RADIUS over TCP)
+# - FreeRADIUS RadSec: https://wiki.freeradius.org/config/RadSec
+# - BCP 195: https://www.rfc-editor.org/info/bcp195 (TLS Best Practices)
+# ============================================================================
+
+# Listen on RadSec port (TCP/2083)
+listen {
+    type = auth
+    ipaddr = *
+    port = 2083
+    proto = tcp
+    
+    # TLS Configuration per RFC 6614
+    tls {
+        # Server certificate
+        private_key_file = /certs/radius/radsec-server.key
+        certificate_file = /certs/radius/radsec-server.crt
+        
+        # CA certificate for client verification (mTLS)
+        ca_file = /certs/ca/ca.crt
+        
+        # DH parameters for Perfect Forward Secrecy
+        dh_file = /certs/dh/dh4096.pem
+        
+        # Require client certificates (mTLS per RFC 6614)
+        require_client_cert = yes
+        
+        # TLS version requirements (RFC 6614 requires TLS 1.1+, we use 1.2+)
+        tls_min_version = "1.2"
+        tls_max_version = "1.3"
+        
+        # Strong cipher suites only
+        cipher_list = "ECDHE-ECDSA-AES256-GCM-SHA384:ECDHE-RSA-AES256-GCM-SHA384:ECDHE-ECDSA-CHACHA20-POLY1305:ECDHE-RSA-CHACHA20-POLY1305:ECDHE-ECDSA-AES128-GCM-SHA256:ECDHE-RSA-AES128-GCM-SHA256"
+        
+        # Disable weak protocols
+        disable_tlsv1 = yes
+        disable_tlsv1_1 = yes
+        
+        # Certificate verification
+        check_crl = no
+        check_all_crl = no
+        
+        # Cache settings
+        cache {
+            enable = yes
+            lifetime = 24
+            max_entries = 255
+        }
+        
+        # Verify client certificate
+        verify {
+            # Skip revocation check for POC
+            # In production, enable CRL or OCSP
+        }
+    }
+    
+    # Virtual server to handle RadSec requests
+    virtual_server = radsec
+}
+
+# RadSec accounting listener
+listen {
+    type = acct
+    ipaddr = *
+    port = 2083
+    proto = tcp
+    
+    tls {
+        private_key_file = /certs/radius/radsec-server.key
+        certificate_file = /certs/radius/radsec-server.crt
+        ca_file = /certs/ca/ca.crt
+        dh_file = /certs/dh/dh4096.pem
+        require_client_cert = yes
+        tls_min_version = "1.2"
+        tls_max_version = "1.3"
+        cipher_list = "ECDHE-ECDSA-AES256-GCM-SHA384:ECDHE-RSA-AES256-GCM-SHA384:ECDHE-ECDSA-CHACHA20-POLY1305:ECDHE-RSA-CHACHA20-POLY1305"
+        disable_tlsv1 = yes
+        disable_tlsv1_1 = yes
+    }
+    
+    virtual_server = radsec
+}
+
+# RadSec Virtual Server
+server radsec {
+    # Pre-processing
+    authorize {
+        preprocess
+        
+        # Log the RadSec connection
+        update control {
+            &Tmp-String-0 := "RadSec connection from %{TLS-Client-Cert-Common-Name}"
+        }
+        
+        # Use REST module to authenticate against Okta AAA Proxy
+        rest
+        
+        # If REST returns success, allow PAP
+        if (ok) {
+            update control {
+                &Auth-Type := PAP
+            }
+        }
+    }
+    
+    # Authentication
+    authenticate {
+        Auth-Type PAP {
+            pap
+        }
+    }
+    
+    # Post-authentication
+    post-auth {
+        # Log successful authentication
+        update reply {
+            &Reply-Message := "RadSec authentication successful"
+        }
+        
+        Post-Auth-Type REJECT {
+            update reply {
+                &Reply-Message := "RadSec authentication failed"
+            }
+        }
+    }
+    
+    # Accounting
+    accounting {
+        detail
+    }
+}
+

@@ -1,0 +1,354 @@
+openapi: 3.0.3
+info:
+  title: Mock Okta API
+  description: |
+    Mock implementation of Okta APIs for POC testing.
+    Simulates the Okta Authentication API (/api/v1/authn) and User Management APIs.
+
+    ## Purpose
+    This service replaces Okta SaaS for local development and testing.
+    It provides the same API interface with pre-configured test users.
+
+    ## Test Users
+    | Username | Password | Groups | Status |
+    |----------|----------|--------|--------|
+    | admin@example.com | SecureAdmin123! | NetAdmins, SecurityTeam | ACTIVE |
+    | operator@example.com | SecureOps456! | ReadOnlyOps, NOC | ACTIVE |
+    | developer@example.com | SecureDev789! | Developers | ACTIVE |
+    | mfa_user@example.com | SecureMFA123! | SecurityTeam | ACTIVE (MFA) |
+    | suspended@example.com | Suspended123! | - | SUSPENDED |
+
+    ## References
+    - [Okta Authentication API](https://developer.okta.com/docs/reference/api/authn/)
+    - [Okta Users API](https://developer.okta.com/docs/reference/api/users/)
+    - [Okta Groups API](https://developer.okta.com/docs/reference/api/groups/)
+    - [Okta TLS Requirements](https://developer.okta.com/docs/reference/tls/)
+    - [Okta Error Codes](https://developer.okta.com/docs/reference/error-codes/)
+
+  version: 1.0.0
+  contact:
+    name: Security Engineering Team
+
+servers:
+  - url: https://localhost:443
+    description: Local Development (HTTPS)
+  - url: https://mock-okta:443
+    description: Docker Network (HTTPS)
+  - url: http://localhost:8081
+    description: HTTP Fallback (health checks only)
+
+tags:
+  - name: Authentication
+    description: Okta Authentication API
+  - name: Users
+    description: User management endpoints
+  - name: Groups
+    description: Group management endpoints
+  - name: Admin
+    description: POC administration endpoints
+
+paths:
+  /api/v1/authn:
+    post:
+      tags:
+        - Authentication
+      summary: Primary authentication
+      description: |
+        Authenticates a user with username and password.
+        Simulates Okta's /api/v1/authn endpoint.
+      operationId: primaryAuth
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AuthnRequest'
+      responses:
+        '200':
+          description: Authentication result
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AuthnResponse'
+              examples:
+                success:
+                  summary: Successful login
+                  value:
+                    status: SUCCESS
+                    sessionToken: "20111DuMTdPoBlMOqX5G_OADodXnGH..."
+                    expiresAt: "2024-01-15T10:00:00Z"
+                    _embedded:
+                      user:
+                        id: usr001
+                        login: admin@example.com
+                        firstName: Admin
+                        lastName: User
+                mfa_required:
+                  summary: MFA required
+                  value:
+                    status: MFA_REQUIRED
+                    expiresAt: "2024-01-15T09:05:00Z"
+                    _embedded:
+                      user:
+                        id: usr004
+                        login: mfa_user@example.com
+                      factors:
+                        - factorType: sms
+                          provider: OKTA
+                failed:
+                  summary: Authentication failed
+                  value:
+                    status: AUTHENTICATION_FAILED
+                    errorCode: E0000004
+                    errorSummary: Authentication failed
+        '400':
+          description: Bad request
+        '401':
+          description: Authentication failed
+
+  /api/v1/users:
+    get:
+      tags:
+        - Users
+      summary: List all users
+      operationId: listUsers
+      responses:
+        '200':
+          description: List of users
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/User'
+
+  /api/v1/users/{userId}:
+    get:
+      tags:
+        - Users
+      summary: Get user by ID or login
+      operationId: getUser
+      parameters:
+        - name: userId
+          in: path
+          required: true
+          schema:
+            type: string
+          description: User ID or login email
+      responses:
+        '200':
+          description: User details
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/User'
+        '404':
+          description: User not found
+
+  /api/v1/users/{userId}/groups:
+    get:
+      tags:
+        - Users
+      summary: Get user's groups
+      operationId: getUserGroups
+      parameters:
+        - name: userId
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: User's groups
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/GroupResponse'
+
+  /api/v1/groups:
+    get:
+      tags:
+        - Groups
+      summary: List all groups
+      operationId: listGroups
+      responses:
+        '200':
+          description: List of groups
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/Group'
+
+  /health:
+    get:
+      tags:
+        - Admin
+      summary: Health check
+      operationId: healthCheck
+      responses:
+        '200':
+          description: Service is healthy
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HealthResponse'
+
+  /admin/users:
+    get:
+      tags:
+        - Admin
+      summary: List users (admin view)
+      operationId: adminListUsers
+      responses:
+        '200':
+          description: List of users with details
+    post:
+      tags:
+        - Admin
+      summary: Create new user
+      operationId: adminCreateUser
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateUserRequest'
+      responses:
+        '201':
+          description: User created
+        '409':
+          description: User already exists
+
+  /admin/reset:
+    post:
+      tags:
+        - Admin
+      summary: Reset database to defaults
+      operationId: adminReset
+      responses:
+        '200':
+          description: Database reset successfully
+
+components:
+  schemas:
+    AuthnRequest:
+      type: object
+      required:
+        - username
+        - password
+      properties:
+        username:
+          type: string
+          format: email
+          example: admin@example.com
+        password:
+          type: string
+          format: password
+
+    AuthnResponse:
+      type: object
+      properties:
+        status:
+          type: string
+          enum:
+            - SUCCESS
+            - MFA_REQUIRED
+            - PASSWORD_EXPIRED
+            - LOCKED_OUT
+            - AUTHENTICATION_FAILED
+        sessionToken:
+          type: string
+        expiresAt:
+          type: string
+          format: date-time
+        _embedded:
+          type: object
+        errorCode:
+          type: string
+        errorSummary:
+          type: string
+
+    User:
+      type: object
+      properties:
+        id:
+          type: string
+        login:
+          type: string
+        email:
+          type: string
+        firstName:
+          type: string
+        lastName:
+          type: string
+        status:
+          type: string
+          enum: [ACTIVE, STAGED, PROVISIONED, SUSPENDED, DEPROVISIONED]
+        groups:
+          type: array
+          items:
+            type: string
+
+    Group:
+      type: object
+      properties:
+        id:
+          type: string
+        profile.name:
+          type: string
+        profile.description:
+          type: string
+
+    GroupResponse:
+      type: object
+      properties:
+        id:
+          type: string
+        profile:
+          type: object
+          properties:
+            name:
+              type: string
+            description:
+              type: string
+
+    CreateUserRequest:
+      type: object
+      required:
+        - login
+        - password
+      properties:
+        login:
+          type: string
+        email:
+          type: string
+        firstName:
+          type: string
+        lastName:
+          type: string
+        password:
+          type: string
+        groups:
+          type: array
+          items:
+            type: string
+        mfaEnabled:
+          type: boolean
+
+    HealthResponse:
+      type: object
+      properties:
+        status:
+          type: string
+        service:
+          type: string
+        timestamp:
+          type: string
+          format: date-time
+        version:
+          type: string
+

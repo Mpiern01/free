@@ -1,0 +1,46 @@
+# FreeRADIUS Users File
+# ============================================================================
+# This file can be used to define local user overrides or fallback rules
+# In this setup, all authentication is delegated to Okta via REST
+# ============================================================================
+
+# Default rule: All users authenticate via REST to Okta AAA Proxy
+# The Auth-Type := REST is also set in the authorize section of the
+# sites-available/default configuration
+DEFAULT Auth-Type := REST
+
+# ============================================================================
+# EXAMPLE: Local override for emergency access (not recommended for production)
+# Uncomment only if you need a local backdoor for emergency access
+# ============================================================================
+# emergency_admin Cleartext-Password := "CHANGE_THIS_IMMEDIATELY"
+#     Service-Type = Administrative-User,
+#     Reply-Message = "EMERGENCY ACCESS - All actions logged",
+#     Filter-Id = "emergency",
+#     Class = "user=emergency_admin;role=emergency;source=local"
+
+# ============================================================================
+# EXAMPLE: Deny specific users locally (before hitting Okta)
+# ============================================================================
+# blocked_user Auth-Type := Reject
+#     Reply-Message = "Access denied by local policy"
+
+# ============================================================================
+# EXAMPLE: Allow specific test users locally for testing
+# ============================================================================
+# test_user Cleartext-Password := "TestPassword123!"
+#     Reply-Message = "Test user authenticated locally",
+#     Service-Type = Login-User,
+#     Filter-Id = "test"
+
+# ============================================================================
+# GROUP MAPPINGS (for authorization, if not using Okta groups)
+# ============================================================================
+# DEFAULT Ldap-Group == "Network-Admins", Auth-Type := REST
+#     Filter-Id = "netadmin",
+#     Reply-Message = "Network Administrator access granted"
+
+# DEFAULT Ldap-Group == "Read-Only", Auth-Type := REST
+#     Filter-Id = "readonly",
+#     Reply-Message = "Read-only access granted"
+

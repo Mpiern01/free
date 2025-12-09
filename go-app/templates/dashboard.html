@@ -1,0 +1,98 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>{{.Title}} - Okta RADIUS POC</title>
+    <link rel="stylesheet" href="/static/css/style.css">
+</head>
+<body>
+    <div class="container">
+        <header>
+            <h1>📊 Dashboard</h1>
+            <nav>
+                <span class="user-info">
+                    Logged in as <strong>{{.Username}}</strong>
+                </span>
+                <a href="/" class="btn btn-secondary">Home</a>
+                <a href="/logout" class="btn">Logout</a>
+            </nav>
+        </header>
+
+        <main>
+            <section class="dashboard">
+                <h2>Welcome, {{.Username}}! 🎉</h2>
+                <p class="success-message">You have successfully authenticated via RADIUS to Okta!</p>
+
+                <div class="user-details">
+                    <h3>🔑 Session Information</h3>
+                    <table class="info-table">
+                        <tr>
+                            <th>Username:</th>
+                            <td>{{.Username}}</td>
+                        </tr>
+                        <tr>
+                            <th>Role:</th>
+                            <td><span class="badge badge-role">{{.Role}}</span></td>
+                        </tr>
+                        <tr>
+                            <th>Groups:</th>
+                            <td>
+                                {{range .Groups}}
+                                <span class="badge">{{.}}</span>
+                                {{else}}
+                                <span class="text-muted">No groups assigned</span>
+                                {{end}}
+                            </td>
+                        </tr>
+                        <tr>
+                            <th>Login Time:</th>
+                            <td>{{.LoginTime}}</td>
+                        </tr>
+                    </table>
+                </div>
+
+                <div class="auth-flow">
+                    <h3>🔄 Authentication Flow Completed</h3>
+                    <ol class="flow-list">
+                        <li>✅ You entered credentials in this Go App</li>
+                        <li>✅ Go App sent RADIUS Access-Request to FreeRADIUS</li>
+                        <li>✅ FreeRADIUS forwarded to Okta AAA Proxy via REST</li>
+                        <li>✅ AAA Proxy authenticated with Mock Okta</li>
+                        <li>✅ Role/Groups mapped and returned</li>
+                        <li>✅ Session created with proper authorization</li>
+                    </ol>
+                </div>
+
+                <div class="actions">
+                    <h3>🛠️ Available Actions</h3>
+                    <p>Based on your role (<strong>{{.Role}}</strong>), you have access to:</p>
+                    <ul>
+                        {{if eq .Role "netadmin"}}
+                        <li>✅ Full administrative access</li>
+                        <li>✅ Configuration changes</li>
+                        <li>✅ User management</li>
+                        {{else if eq .Role "security"}}
+                        <li>✅ Security audit logs</li>
+                        <li>✅ Policy management</li>
+                        <li>⛔ Configuration changes (read-only)</li>
+                        {{else if eq .Role "noc"}}
+                        <li>✅ Monitoring dashboard</li>
+                        <li>✅ Alert management</li>
+                        <li>⛔ Configuration changes</li>
+                        {{else}}
+                        <li>✅ View dashboard</li>
+                        <li>⛔ Administrative functions</li>
+                        {{end}}
+                    </ul>
+                </div>
+            </section>
+        </main>
+
+        <footer>
+            <p>Okta-RADIUS POC | Authenticated Session Active</p>
+        </footer>
+    </div>
+</body>
+</html>
+

@@ -1,0 +1,19 @@
+# PAM configuration for TACACS+ authentication
+# ============================================================================
+# This PAM stack forwards authentication to FreeRADIUS using pam_radius_auth
+# Flow: TACACS+ → PAM → pam_radius_auth → FreeRADIUS → Okta AAA Proxy → Okta
+# ============================================================================
+
+# Authentication: Use RADIUS
+# The pam_radius_auth module sends Access-Request to FreeRADIUS
+auth    required    pam_radius_auth.so conf=/etc/pam_radius_auth.conf debug
+
+# Account: Use RADIUS for account verification
+account required    pam_radius_auth.so conf=/etc/pam_radius_auth.conf
+
+# Session: Allow session creation
+session required    pam_permit.so
+
+# Password: Not typically used for TACACS+ but included for completeness
+password    required    pam_deny.so
+

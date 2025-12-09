@@ -1,0 +1,131 @@
+# FreeRADIUS REST Module Configuration
+# ============================================================================
+# This module enables FreeRADIUS to authenticate via REST API calls
+# to the Okta AAA Proxy service
+# Security: Uses HTTPS with TLS 1.2+ for secure communication
+#
+# References:
+# - FreeRADIUS rlm_rest: https://wiki.freeradius.org/modules/Rlm_rest
+# - Okta Authentication API: https://developer.okta.com/docs/reference/api/authn/
+# - Okta TLS Requirements: https://developer.okta.com/docs/reference/tls/
+# - BCP 195: https://www.rfc-editor.org/info/bcp195
+# ============================================================================
+
+rest okta_auth {
+    # TLS Configuration for secure communication with AAA Proxy
+    # Per Okta requirements: TLS 1.2 minimum
+    tls {
+        # CA certificate for verifying AAA Proxy server certificate
+        ca_file = /certs/ca/ca.crt
+
+        # Client certificate for mTLS (optional but recommended)
+        # certificate_file = /certs/freeradius/client.crt
+        # private_key_file = /certs/freeradius/client.key
+
+        # Certificate verification
+        check_cert = yes
+        check_cert_cn = no  # Disable CN check for POC (use SANs instead)
+
+        # TLS version requirements
+        tls_min_version = "1.2"
+        tls_max_version = "1.3"
+    }
+
+    # Connection pool settings
+    pool {
+        start = 5
+        min = 3
+        max = 10
+        spare = 3
+        uses = 0
+        retry_delay = 30
+        lifetime = 0
+        idle_timeout = 60
+    }
+
+    # Base URL of the Okta AAA Proxy service (HTTPS)
+    # Docker DNS will resolve 'okta-aaa-proxy' to the container IP
+    connect_uri = "https://okta-aaa-proxy:8443"
+
+    # Connection timeout settings
+    connect_timeout = 5.0
+    timeout = 10.0
+
+    # ========================================================================
+    # AUTHENTICATE Section - Called during authentication
+    # ========================================================================
+    authenticate {
+        # Full URI for the authentication endpoint
+        uri = "${..connect_uri}/radius/auth"
+        
+        # HTTP method
+        method = "post"
+        
+        # Request body format
+        body = "json"
+        
+        # JSON payload sent to the Okta AAA Proxy
+        # All RADIUS attributes are accessible via %{Attribute-Name}
+        data = '{ \
+            "username": "%{User-Name}", \
+            "password": "%{User-Password}", \
+            "nas_ip": "%{NAS-IP-Address}", \
+            "client_ip": "%{Framed-IP-Address}", \
+            "called_station_id": "%{Called-Station-Id}", \
+            "calling_station_id": "%{Calling-Station-Id}", \
+            "nas_port_type": "%{NAS-Port-Type}" \
+        }'
+
+        # Force re-authentication on each request
+        force_to = plain
+    }
+
+    # ========================================================================
+    # AUTHORIZE Section - Called during authorization phase
+    # ========================================================================
+    authorize {
+        uri = "${..connect_uri}/radius/auth"
+        method = "post"
+        body = "json"
+        data = '{ \
+            "username": "%{User-Name}", \
+            "password": "%{User-Password}", \
+            "nas_ip": "%{NAS-IP-Address}", \
+            "client_ip": "%{Framed-IP-Address}" \
+        }'
+    }
+
+    # ========================================================================
+    # ACCOUNTING Section - Optional: for logging/auditing
+    # ========================================================================
+    accounting {
+        uri = "${..connect_uri}/radius/accounting"
+        method = "post"
+        body = "json"
+        data = '{ \
+            "username": "%{User-Name}", \
+            "nas_ip": "%{NAS-IP-Address}", \
+            "acct_status_type": "%{Acct-Status-Type}", \
+            "acct_session_id": "%{Acct-Session-Id}", \
+            "acct_session_time": "%{Acct-Session-Time}" \
+        }'
+    }
+
+    # ========================================================================
+    # Response Decoding - Map JSON response to RADIUS attributes
+    # ========================================================================
+    # The proxy returns JSON like:
+    # {
+    #   "result": "ok",
+    #   "reply": {
+    #     "Filter-Id": "netadmin",
+    #     "Class": "role=netadmin;source=okta",
+    #     "Reply-Message": "Welcome user"
+    #   }
+    # }
+
+    # FreeRADIUS 3.x uses xlat expansion for JSON parsing
+    # The response attributes are automatically mapped if the 
+    # JSON keys match RADIUS attribute names
+}
+

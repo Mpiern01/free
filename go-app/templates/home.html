@@ -1,0 +1,67 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>{{.Title}} - Okta RADIUS POC</title>
+    <link rel="stylesheet" href="/static/css/style.css">
+</head>
+<body>
+    <div class="container">
+        <header>
+            <h1>🔐 Okta-RADIUS Authentication POC</h1>
+            <nav>
+                {{if .Authenticated}}
+                <span class="user-info">Welcome, <strong>{{.Username}}</strong> ({{.Role}})</span>
+                <a href="/dashboard" class="btn">Dashboard</a>
+                <a href="/logout" class="btn btn-secondary">Logout</a>
+                {{else}}
+                <a href="/login" class="btn btn-primary">Login</a>
+                {{end}}
+            </nav>
+        </header>
+
+        <main>
+            <section class="hero">
+                <h2>Centralized Authentication Demo</h2>
+                <p>This application demonstrates authentication flow through:</p>
+                <div class="flow-diagram">
+                    <div class="flow-step">📱 User</div>
+                    <div class="flow-arrow">→</div>
+                    <div class="flow-step">🌐 Go App</div>
+                    <div class="flow-arrow">→</div>
+                    <div class="flow-step">📡 FreeRADIUS</div>
+                    <div class="flow-arrow">→</div>
+                    <div class="flow-step">🔧 AAA Proxy</div>
+                    <div class="flow-arrow">→</div>
+                    <div class="flow-step">🔐 Okta (Mock)</div>
+                </div>
+            </section>
+
+            <section class="info-cards">
+                <div class="card">
+                    <h3>🧪 Test Accounts</h3>
+                    <ul>
+                        <li><strong>admin@example.com</strong> / SecureAdmin123!</li>
+                        <li><strong>operator@example.com</strong> / SecureOps456!</li>
+                        <li><strong>developer@example.com</strong> / SecureDev789!</li>
+                    </ul>
+                </div>
+                <div class="card">
+                    <h3>🔑 Role Mappings</h3>
+                    <ul>
+                        <li>NetAdmins → netadmin (priv 15)</li>
+                        <li>NOC → noc (priv 7)</li>
+                        <li>ReadOnlyOps → readonly (priv 1)</li>
+                    </ul>
+                </div>
+            </section>
+        </main>
+
+        <footer>
+            <p>Okta-RADIUS POC | Authentication via FreeRADIUS + Mock Okta</p>
+        </footer>
+    </div>
+</body>
+</html>
+

@@ -1,0 +1,153 @@
+# FreeRADIUS Default Virtual Server Configuration
+# ============================================================================
+# This is the main server configuration that processes RADIUS requests
+# and routes authentication through the Okta AAA Proxy
+# ============================================================================
+
+server default {
+    # ========================================================================
+    # LISTEN CONFIGURATION
+    # ========================================================================
+    
+    # Authentication listener (UDP 1812)
+    listen {
+        type = auth
+        ipaddr = *
+        port = 1812
+        limit {
+            max_connections = 256
+            lifetime = 0
+            idle_timeout = 30
+        }
+    }
+
+    # Accounting listener (UDP 1813)
+    listen {
+        type = acct
+        ipaddr = *
+        port = 1813
+        limit {
+            max_connections = 256
+            lifetime = 0
+            idle_timeout = 30
+        }
+    }
+
+    # ========================================================================
+    # AUTHORIZE Section - Pre-authentication processing
+    # ========================================================================
+    authorize {
+        # Filter control characters and malformed attributes
+        filter_username
+
+        # Pre-process the request
+        preprocess
+
+        # Check for Simultaneous-Use (optional)
+        # chap
+
+        # Check for EAP (optional - disable for PAP-only)
+        # eap {
+        #     ok = return
+        # }
+
+        # Set authentication type to REST
+        # This tells FreeRADIUS to use the REST module for authentication
+        update control {
+            Auth-Type := REST
+        }
+
+        # Log authorization attempts
+        # linelog
+
+        # Optional: Check local users file for overrides
+        # files
+    }
+
+    # ========================================================================
+    # AUTHENTICATE Section - Actual authentication
+    # ========================================================================
+    authenticate {
+        # REST authentication handler
+        # This calls the Okta AAA Proxy
+        Auth-Type REST {
+            rest okta_auth {
+                # On success, the proxy returns attributes that are
+                # automatically added to the reply
+                ok = return
+                updated = return
+                fail = reject
+                invalid = reject
+            }
+        }
+
+        # PAP authentication (fallback, if needed)
+        # Auth-Type PAP {
+        #     pap
+        # }
+
+        # CHAP authentication (if needed)
+        # Auth-Type CHAP {
+        #     chap
+        # }
+    }
+
+    # ========================================================================
+    # POST-AUTH Section - After successful authentication
+    # ========================================================================
+    post-auth {
+        # Update reply with additional attributes
+        update reply {
+            # Add session timeout (optional)
+            # Session-Timeout := 3600
+            
+            # Add idle timeout (optional)
+            # Idle-Timeout := 600
+        }
+
+        # Log successful authentications
+        # exec
+
+        # Optional: Remove sensitive attributes from logs
+        # remove_reply_message_if_eap
+
+        # Handle authentication rejection
+        Post-Auth-Type REJECT {
+            # Log rejections
+            # linelog
+
+            # Add delay to prevent brute force (optional)
+            # attr_filter.access_reject
+        }
+    }
+
+    # ========================================================================
+    # PRE-PROXY Section - Before proxying (if needed)
+    # ========================================================================
+    # pre-proxy {
+    # }
+
+    # ========================================================================
+    # POST-PROXY Section - After proxying (if needed)
+    # ========================================================================
+    # post-proxy {
+    # }
+
+    # ========================================================================
+    # ACCOUNTING Section
+    # ========================================================================
+    accounting {
+        # Pre-process accounting requests
+        preprocess
+
+        # Log accounting (optional)
+        # detail
+
+        # Send to Okta AAA Proxy for logging (optional)
+        # rest okta_auth
+
+        # Optional: Store in SQL
+        # sql
+    }
+}
+

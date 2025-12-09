@@ -1,0 +1,81 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>{{.Title}} - Okta RADIUS POC</title>
+    <link rel="stylesheet" href="/static/css/style.css">
+</head>
+<body>
+    <div class="container">
+        <header>
+            <h1>🔐 Login</h1>
+            <nav>
+                <a href="/" class="btn btn-secondary">← Back to Home</a>
+            </nav>
+        </header>
+
+        <main>
+            <section class="login-form">
+                <h2>Sign In</h2>
+                <p class="subtitle">Authenticate via RADIUS → Okta</p>
+                
+                {{if .Error}}
+                <div class="alert alert-error">
+                    ⚠️ {{.Error}}
+                </div>
+                {{end}}
+
+                <form method="POST" action="/login">
+                    <input type="hidden" name="redirect" value="{{.Redirect}}">
+                    
+                    <div class="form-group">
+                        <label for="username">Email / Username</label>
+                        <input type="text" id="username" name="username" 
+                               value="{{.Username}}" 
+                               placeholder="admin@example.com"
+                               required autofocus>
+                    </div>
+                    
+                    <div class="form-group">
+                        <label for="password">Password</label>
+                        <input type="password" id="password" name="password" 
+                               placeholder="Enter password"
+                               required>
+                    </div>
+                    
+                    <button type="submit" class="btn btn-primary btn-full">
+                        Sign In
+                    </button>
+                </form>
+
+                <div class="test-accounts">
+                    <h4>Test Accounts</h4>
+                    <table>
+                        <tr>
+                            <td>admin@example.com</td>
+                            <td>SecureAdmin123!</td>
+                            <td><span class="badge badge-admin">Admin</span></td>
+                        </tr>
+                        <tr>
+                            <td>operator@example.com</td>
+                            <td>SecureOps456!</td>
+                            <td><span class="badge badge-ops">Operator</span></td>
+                        </tr>
+                        <tr>
+                            <td>developer@example.com</td>
+                            <td>SecureDev789!</td>
+                            <td><span class="badge badge-dev">Developer</span></td>
+                        </tr>
+                    </table>
+                </div>
+            </section>
+        </main>
+
+        <footer>
+            <p>Authentication via FreeRADIUS → Okta AAA Proxy → Mock Okta</p>
+        </footer>
+    </div>
+</body>
+</html>
+
